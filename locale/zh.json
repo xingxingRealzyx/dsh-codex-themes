@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Codex 主题",
+    "description": "在 设置 → 通用设置 中新增“主题”分组，提供类似 Codex 的即时配色预设：Matrix、Codex、One Dark、Catppuccin Mocha、Tokyo Night、Nord、Dracula、Gruvbox 与 Monokai。点击预设即可应用并在此浏览器中记住选择；可用“恢复内置外观”或“外观”中的浅色/跟随系统回到内置配色。"
+  }
+}

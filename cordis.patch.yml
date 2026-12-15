@@ -1,0 +1,4 @@
+# Codex themes bundle patch: inserts its web client plugin row.
+- insert:
+    - id: codex-themes
+      name: '@local/dsh-codex-themes'
