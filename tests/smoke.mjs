@@ -2,6 +2,7 @@
 // Run: node tests/smoke.mjs
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { inflateSync } from 'node:zlib';
 
 const code = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
 
@@ -259,6 +260,75 @@ function flatten(tree, out = []) {
   return out;
 }
 
+
+// Minimal PNG decoder for the generated 8-bit RGBA, non-interlaced overlay assets.
+function decodeRgbaPng(buffer) {
+  if (!buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+    throw new Error('not a PNG');
+  }
+  let offset = 8;
+  let width = 0;
+  let height = 0;
+  const idat = [];
+  while (offset + 8 <= buffer.length) {
+    const length = buffer.readUInt32BE(offset);
+    const type = buffer.toString('ascii', offset + 4, offset + 8);
+    const data = buffer.subarray(offset + 8, offset + 8 + length);
+    if (type === 'IHDR') {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      const depth = data[8];
+      const colorType = data[9];
+      const interlace = data[12];
+      if (depth !== 8 || colorType !== 6 || interlace !== 0) {
+        throw new Error(`expected 8-bit RGBA non-interlaced PNG, got depth ${depth} color ${colorType} interlace ${interlace}`);
+      }
+    } else if (type === 'IDAT') {
+      idat.push(data);
+    } else if (type === 'IEND') {
+      break;
+    }
+    offset += 12 + length;
+  }
+  const raw = inflateSync(Buffer.concat(idat));
+  const bpp = 4;
+  const stride = width * bpp;
+  const pixels = Buffer.alloc(height * stride);
+  let pos = 0;
+  for (let y = 0; y < height; y += 1) {
+    const filter = raw[pos];
+    pos += 1;
+    const row = raw.subarray(pos, pos + stride);
+    pos += stride;
+    const prev = y > 0 ? pixels.subarray((y - 1) * stride, y * stride) : Buffer.alloc(stride);
+    const cur = pixels.subarray(y * stride, (y + 1) * stride);
+    for (let x = 0; x < stride; x += 1) {
+      const a = x >= bpp ? cur[x - bpp] : 0;
+      const b = prev[x];
+      const c = x >= bpp ? prev[x - bpp] : 0;
+      let predictor = 0;
+      if (filter === 1) predictor = a;
+      else if (filter === 2) predictor = b;
+      else if (filter === 3) predictor = Math.floor((a + b) / 2);
+      else if (filter === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        predictor = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      } else if (filter !== 0) {
+        throw new Error(`unsupported PNG filter ${filter}`);
+      }
+      cur[x] = (row[x] + predictor) & 0xff;
+    }
+  }
+  return {
+    width,
+    height,
+    alphaAt(x, y) { return pixels[(y * width + x) * 4 + 3]; },
+  };
+}
+
 function channel(value) {
   const unit = value / 255;
   return unit <= 0.03928 ? unit / 12.92 : Math.pow((unit + 0.055) / 1.055, 2.4);
@@ -289,23 +359,38 @@ for (const service of ['slots', 'locale', 'theme', 'configForms']) {
 }
 
 moduleExports.apply(harness.ctx);
-ok(harness.slotRegistrations.length === 1, 'one settings group registration');
-const group = harness.slotRegistrations[0];
+const groups = harness.slotRegistrations.filter(item => item.options.name === 'settings.general.group');
+ok(groups.length === 2, 'two settings group registrations (themes + fish overlay)');
+ok(harness.slotRegistrations.length === 3, 'one shell overlay registration alongside the two groups');
+const group = groups[0];
 ok(group.options.name === 'settings.general.group', 'group registers into settings.general.group');
 ok(group.options.id === 'codex-themes', 'group id is codex-themes');
 ok(group.options.order === 15, 'group order places it after Preferences');
 ok(group.options.locale === 'codex-themes', 'group uses its own locale namespace');
 ok(group.options.label() === 'Themes', 'group label resolves from locale');
 ok(typeof group.component === 'function', 'group resolves to a component');
+const fishGroup = groups.find(item => item.options.id === 'fish-overlay');
+ok(fishGroup !== undefined, 'fish overlay group registers into settings.general.group');
+ok(fishGroup.options.order === 16, 'fish overlay group follows the themes group');
+ok(fishGroup.options.label() === 'Fish overlay', 'fish overlay group label resolves from locale');
+const shellOverlay = harness.slotRegistrations.find(item => item.options.name === 'shell.overlay');
+ok(shellOverlay !== undefined && shellOverlay.options.id === 'codex-themes-fish-overlay', 'decorative overlay registers into shell.overlay');
 ok(harness.styles.length === 1, 'one style tag injected');
 ok(harness.styles[0].textContent.includes('.dsh-ct-card'), 'CSS contains gallery card rules');
 ok(harness.styles[0].textContent.includes('[aria-pressed="true"]'), 'CSS contains selected card rules');
 ok(harness.styles[0].textContent.includes('corner-shape: round'), 'CSS keeps pills/circles round under superellipse styling');
+ok(harness.styles[0].textContent.includes('img.dsh-fish-overlay'), 'CSS contains fish overlay layer rules');
+ok(harness.styles[0].textContent.includes('pointer-events: none !important'), 'fish overlay forces click-through against host overlay cascade');
+ok(harness.styles[0].textContent.includes('z-index: -1'), 'fish overlay stays beneath other overlay entries');
+ok(harness.styles[0].textContent.includes('.dsh-fish-check'), 'CSS contains fish picker selection badge');
+ok(harness.styles[0].textContent.includes('.dsh-fish-preview'), 'CSS contains fish picker preview rules');
 const localeDicts = harness.localeRegistrations.get('codex-themes');
 ok(localeDicts && localeDicts.en && localeDicts.zh, 'locale registers en and zh dictionaries');
 ok(typeof localeDicts.en['group.label'] === 'string' && localeDicts.en['group.label'].length > 0, 'en labels present');
 ok(typeof localeDicts.zh['group.label'] === 'string' && localeDicts.zh['group.label'].length > 0, 'zh labels present');
 ok(typeof localeDicts.en['gallery.reset'] === 'string' && typeof localeDicts.zh['gallery.reset'] === 'string', 'reset labels present');
+ok(typeof localeDicts.en['overlay.group.label'] === 'string' && typeof localeDicts.zh['overlay.group.label'] === 'string', 'overlay group labels present');
+ok(typeof localeDicts.en['overlay.pajama'] === 'string' && typeof localeDicts.zh['overlay.pajama'] === 'string', 'overlay option labels present');
 
 const registered = harness.theme.getTheme().themes;
 const presetIds = registered.map(theme => theme.id);
@@ -433,7 +518,83 @@ ok(harness.overrides.size === 0, 'switching to System drops the preset override 
 ok(injected.getActivePreset() === null, 'switching to System clears the active preset');
 
 // ---------------------------------------------------------------------------
-// 4. Restore waits for the Host preference (no clobber race)
+// 4. Big Fat Fish overlay layer
+// ---------------------------------------------------------------------------
+const overlayInjected = fishGroup.options.inject();
+const overlayInjectedShell = shellOverlay.options.inject();
+ok(overlayInjected.getOverlay() === null, 'no fish overlay is active by default');
+ok(renderNode(harness.React.createElement(shellOverlay.component, { ...overlayInjectedShell, children: [] })) === null, 'overlay component renders nothing while none is selected');
+
+let pickerTree = renderNode(harness.React.createElement(fishGroup.component, { ...overlayInjected, t, children: [] }));
+let pickerButtons = flatten(pickerTree).filter(node => node.type === 'button');
+ok(pickerButtons.length === 5, 'fish picker renders None plus four PNG options');
+ok(pickerButtons[0].props['data-overlay-id'] === 'none' && pickerButtons[0].props['aria-pressed'] === true, 'None is selected by default');
+const fishOptions = pickerButtons.slice(1);
+ok(fishOptions.map(button => button.props['data-overlay-id']).join(',') === 'pajama,plaid,maid,sailor', 'all four fish options render in order');
+for (const button of fishOptions) {
+  const image = flatten(button).find(node => node.type === 'img');
+  ok(image !== undefined && image.props.src.startsWith('data:image/png;base64,'), `${button.props['data-overlay-id']} option embeds a PNG data URI`);
+  const bytes = Buffer.from(image.props.src.slice('data:image/png;base64,'.length), 'base64');
+  const png = decodeRgbaPng(bytes);
+  ok(png.width > 0 && png.height === 560, `${button.props['data-overlay-id']} data URI decodes to a 560px-tall RGBA PNG`);
+  ok(png.alphaAt(0, 0) === 0 && png.alphaAt(png.width - 1, 0) === 0
+    && png.alphaAt(0, png.height - 1) === 0 && png.alphaAt(png.width - 1, png.height - 1) === 0,
+    `${button.props['data-overlay-id']} PNG has fully transparent corners`);
+  ok(png.alphaAt(Math.floor(png.width / 2), Math.floor(png.height / 3)) > 200, `${button.props['data-overlay-id']} PNG keeps opaque artwork`);
+  const badge = flatten(button).find(node => node.props && node.props.className === 'dsh-fish-check');
+  ok(badge === undefined, `${button.props['data-overlay-id']} unselected card has no badge`);
+}
+
+fishOptions[0].props.onClick();
+ok(harness.store.get('dsh.codex-themes.overlay') === 'pajama', 'choosing a fish overlay stores the choice in localStorage');
+ok(overlayInjected.getOverlay() === 'pajama', 'choosing a fish overlay updates the shared overlay state');
+const overlayNode = renderNode(harness.React.createElement(shellOverlay.component, { ...overlayInjectedShell, children: [] }));
+ok(overlayNode !== null && overlayNode.type === 'img', 'overlay component renders an image when a fish is active');
+ok(overlayNode.props.className === 'dsh-fish-overlay', 'overlay image carries the fixed overlay class');
+ok(overlayNode.props.src.startsWith('data:image/png;base64,'), 'overlay image uses the embedded PNG data URI');
+ok(overlayNode.props['aria-hidden'] === 'true' && overlayNode.props.alt === '', 'overlay image is decorative for assistive tech');
+ok(overlayNode.props.draggable === false, 'overlay image is not draggable');
+ok(overlayNode.props.style.pointerEvents === 'none', 'overlay image sets inline click-through style');
+pickerTree = renderNode(harness.React.createElement(fishGroup.component, { ...overlayInjected, t, children: [] }));
+pickerButtons = flatten(pickerTree).filter(node => node.type === 'button');
+ok(pickerButtons[1].props['aria-pressed'] === true && pickerButtons[0].props['aria-pressed'] === false, 'selected fish card updates after choosing it');
+const selectedFishBadge = flatten(pickerButtons[1]).find(node => node.props && node.props.className === 'dsh-fish-check');
+ok(selectedFishBadge !== undefined, 'selected fish card shows the host-token check badge');
+ok(flatten(pickerButtons[1]).every(node => !node.props || node.props.className !== 'dsh-ct-check'), 'fish card does not use the theme-preview check class');
+
+pickerButtons[0].props.onClick();
+ok(harness.store.has('dsh.codex-themes.overlay') === false, 'choosing None clears the stored overlay');
+ok(overlayInjected.getOverlay() === null, 'choosing None clears the shared overlay state');
+ok(renderNode(harness.React.createElement(shellOverlay.component, { ...overlayInjectedShell, children: [] })) === null, 'overlay component removes the image when None is selected');
+
+// Restore a saved overlay on startup and discard a stale id.
+const overlayRestoreHarness = createHarness({
+  storage: { 'dsh.codex-themes.overlay': 'maid' },
+  hostStatus: 'ready',
+  hostPreference: 'dark',
+});
+loadBundle(overlayRestoreHarness).moduleExports.apply(overlayRestoreHarness.ctx);
+const restoredFishGroup = overlayRestoreHarness.slotRegistrations.find(item => item.options.name === 'settings.general.group' && item.options.id === 'fish-overlay');
+const restoredShellOverlay = overlayRestoreHarness.slotRegistrations.find(item => item.options.name === 'shell.overlay');
+const restoredOverlayNode = renderNode(overlayRestoreHarness.React.createElement(restoredShellOverlay.component, {
+  ...restoredShellOverlay.options.inject(),
+  children: [],
+}));
+ok(restoredFishGroup.options.inject().getOverlay() === 'maid', 'saved fish overlay is restored on startup');
+ok(restoredOverlayNode !== null && restoredOverlayNode.type === 'img', 'restored overlay renders its image');
+
+const staleOverlayHarness = createHarness({
+  storage: { 'dsh.codex-themes.overlay': 'not-a-fish' },
+  hostStatus: 'ready',
+  hostPreference: 'dark',
+});
+loadBundle(staleOverlayHarness).moduleExports.apply(staleOverlayHarness.ctx);
+const staleFishGroup = staleOverlayHarness.slotRegistrations.find(item => item.options.name === 'settings.general.group' && item.options.id === 'fish-overlay');
+ok(staleFishGroup.options.inject().getOverlay() === null, 'stale saved fish overlay is ignored');
+ok(!staleOverlayHarness.store.has('dsh.codex-themes.overlay'), 'stale saved fish overlay is cleared');
+
+// ---------------------------------------------------------------------------
+// 5. Restore waits for the Host preference (no clobber race)
 // ---------------------------------------------------------------------------
 const restoreHarness = createHarness({
   storage: { 'dsh.codex-themes.preference': 'matrix' },
@@ -460,20 +621,20 @@ ok(staleHarness.overrides.size === 0, 'stale saved preset is not applied');
 ok(!staleHarness.store.has('dsh.codex-themes.preference'), 'stale saved preset is cleared');
 
 // ---------------------------------------------------------------------------
-// 5. Disposal restores everything the plugin touched
+// 6. Disposal restores everything the plugin touched
 // ---------------------------------------------------------------------------
 harness.dispose();
 ok(harness.theme.getTheme().themes.length === 2, 'dispose unregisters all presets');
 ok(harness.styles.length === 0, 'dispose removes the style tag');
 ok(harness.localeRegistrations.size === 0, 'dispose removes locale dictionaries');
 ok(harness.themeListeners.size === 0, 'dispose removes theme listeners');
-ok(harness.slotRegistrations.length === 0, 'dispose removes the settings group');
+ok(harness.slotRegistrations.length === 0, 'dispose removes the settings groups and overlay slot');
 
 // Disposing while a preset is active removes its layer.
 const activeHarness = createHarness({ hostStatus: 'ready', hostPreference: 'dark' });
 const activeBundle = loadBundle(activeHarness);
 activeBundle.moduleExports.apply(activeHarness.ctx);
-const activeGroup = activeHarness.slotRegistrations[0];
+const activeGroup = activeHarness.slotRegistrations.find(item => item.options.name === 'settings.general.group' && item.options.id === 'codex-themes');
 activeGroup.options.inject().setTheme('matrix');
 ok(activeHarness.overrides.size === 1, 'active harness has the Matrix layer');
 activeHarness.dispose();

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Codex 主题",
-    "description": "在 设置 → 通用设置 中新增“主题”分组，提供类似 Codex 的即时配色预设：Matrix、Codex、One Dark、Catppuccin Mocha、Tokyo Night、Nord、Dracula、Gruvbox 与 Monokai。点击预设即可应用并在此浏览器中记住选择；可用“恢复内置外观”或“外观”中的浅色/跟随系统回到内置配色。"
+    "description": "在 设置 → 通用设置 中新增“主题”分组，提供类似 Codex 的即时配色预设：Matrix、Codex、One Dark、Catppuccin Mocha、Tokyo Night、Nord、Dracula、Gruvbox 与 Monokai。点击预设即可应用并在此浏览器中记住选择；可用“恢复内置外观”或“外观”中的浅色/跟随系统回到内置配色。另新增“大肥鱼叠加层”分组，内置 4 张透明底大肥鱼 PNG（作者 @MX1951，来自 蓝色大肥鱼.com，CC0 公共领域），选一张即可叠加在界面右下角且不拦截点击。"
   }
 }

@@ -1,8 +1,8 @@
 {
   "name": "@local/dsh-codex-themes",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "Codex-inspired color themes for DeepSeek Harness, including Matrix",
+  "description": "Codex-inspired color themes and Big Fat Fish overlays for DeepSeek Harness, including Matrix",
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -17,6 +17,7 @@
     "locale/*.json",
     "README.md",
     "icon.svg",
+    "assets",
     "tests/smoke.mjs"
   ],
   "dsh": {

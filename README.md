@@ -21,6 +21,24 @@ Matrix 的配色取自 Codex 主题目录：近黑绿底 `#040805`、侧栏 `#02
 卡片预览额外带一层轻微扫描线，强化 Matrix 辨识度；其余 8 套预设的界面令牌会在
 保持官方核心色（surface / accent / ink）的同时，对低对比文本色做可读性提升。
 
+## 大肥鱼叠加层
+
+设置中另有 **大肥鱼叠加层 / Fish overlay** 分组（位于“主题”分组下方），内置 4 张
+透明底 **大肥鱼 PNG**，选择后会作为不可交互的叠加图层固定在界面右下角，
+`pointer-events: none`，不会挡住任何点击；选择“不叠加 / None”即可关闭。
+叠加层选择与主题预设相互独立，保存在当前浏览器（键 `dsh.codex-themes.overlay`）。
+
+| 睡衣鲸鲸 (Deepsleep) | 挥手鲸鲸 (Waving) | 女仆鲸鲸 (Maid) | 水手鲸鲸 (Sailor) |
+| --- | --- | --- | --- |
+| ![睡衣鲸鲸](assets/fish/pajama.png) | ![挥手鲸鲸](assets/fish/plaid.png) | ![女仆鲸鲸](assets/fish/maid.png) | ![水手鲸鲸](assets/fish/sailor.png) |
+
+素材来源：**蓝色大肥鱼** (<https://xn--pssy23gqgbz2d718b.com/>) 公开档案中
+**@MX1951** 的「一些肥鱼」系列 02 / 04 / 05 / 07 号作品，站内授权标注为
+**CC0 公共领域**。原图为白底 PNG，本仓库内的版本已去白底、裁边、缩放到 560px 高，
+输出 8 位 RGBA PNG（背景与四角 alpha 为 0）；逐张来源与处理说明见
+[assets/fish/README.md](assets/fish/README.md)。如权利人需要更正或下架，请通过
+站点版权渠道联系。
+
 ## 功能
 
 - **Codex 式主题画廊**：设置面板中的卡片网格，每张卡片带有该主题的迷你界面预览
@@ -43,6 +61,8 @@ Matrix 的配色取自 Codex 主题目录：近黑绿底 `#040805`、侧栏 `#02
 - **记住选择**：预设选择保存在当前浏览器的 `localStorage`
   （键 `dsh.codex-themes.preference`），刷新或重启后恢复；不同浏览器互不同步。
   插件停用后选择记录保留，再次启用可恢复；活动主题层随插件停用移除。
+- **大肥鱼叠加层**：4 张透明底 PNG 可任选其一叠加在右下角（或选“不叠加”），
+  不拦截鼠标事件；选择同样按浏览器记住，插件停用即移除图层。
 
 ## 安装
 
@@ -89,4 +109,5 @@ dsh plugin --profile desktop add https://github.com/xingxingRealzyx/dsh-codex-th
 - `cordis.patch.yml` 插件行
 - `locale/` 插件标题与描述（en / zh）
 - `icon.svg` 透明底 36×36 图标
+- `assets/fish/` 4 张大肥鱼透明底 PNG 及来源/授权说明
 - `tests/smoke.mjs` 加载契约、令牌对比度与逻辑冒烟测试
