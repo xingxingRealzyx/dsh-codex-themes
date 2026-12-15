@@ -19,6 +19,7 @@ window.__ModuleLoader__.load({
     var STYLE_ID = PACKAGE_ID + '/themes.css';
     var STORAGE_KEY = 'dsh.codex-themes.preference';
     var OVERLAY_STORAGE_KEY = 'dsh.codex-themes.overlay';
+    var OVERLAY_LAYOUT_STORAGE_KEY = 'dsh.codex-themes.overlay.layout';
     var GROUP_ID = 'codex-themes';
 
     // ---------------------------------------------------------------------
@@ -1489,11 +1490,14 @@ window.__ModuleLoader__.load({
     // Transparent Big Fat Fish PNGs from 蓝色大肥鱼.com (CC0, @MX1951).
     // Sources and processing notes: assets/fish/README.md.
     var OVERLAYS = [
-      { id: 'pajama', nameKey: 'overlay.pajama', src: FISH_IMAGES.pajama },
-      { id: 'plaid', nameKey: 'overlay.plaid', src: FISH_IMAGES.plaid },
-      { id: 'maid', nameKey: 'overlay.maid', src: FISH_IMAGES.maid },
-      { id: 'sailor', nameKey: 'overlay.sailor', src: FISH_IMAGES.sailor },
+      { id: 'pajama', nameKey: 'overlay.pajama', src: FISH_IMAGES.pajama, width: 263, height: 560 },
+      { id: 'plaid', nameKey: 'overlay.plaid', src: FISH_IMAGES.plaid, width: 325, height: 560 },
+      { id: 'maid', nameKey: 'overlay.maid', src: FISH_IMAGES.maid, width: 351, height: 560 },
+      { id: 'sailor', nameKey: 'overlay.sailor', src: FISH_IMAGES.sailor, width: 336, height: 560 },
     ];
+    var MIN_OVERLAY_SCALE = 0.4;
+    var MAX_OVERLAY_SCALE = 2.5;
+    var DEFAULT_OVERLAY_LAYOUT = { x: 1, y: 1, scale: 1 };
     var OVERLAY_BY_ID = {};
     for (var overlayIndex = 0; overlayIndex < OVERLAYS.length; overlayIndex += 1) {
       OVERLAY_BY_ID[OVERLAYS[overlayIndex].id] = OVERLAYS[overlayIndex];
@@ -1774,6 +1778,80 @@ window.__ModuleLoader__.load({
       };
     }
 
+    function clampNumber(value, minimum, maximum) {
+      return Math.max(minimum, Math.min(maximum, value));
+    }
+
+    function round4(value) {
+      return Math.round(value * 10000) / 10000;
+    }
+
+    /**
+     * Display geometry of one overlay for the current viewport and layout.
+     * Size is derived from the known PNG dimensions and the responsive base
+     * box so drag, resize and keyboard moves share one source of truth.
+     */
+    function overlayMetrics(overlay, layout, viewportWidth, viewportHeight) {
+      var small = viewportWidth <= 900;
+      var baseHeight = Math.max(1, Math.min((small ? 0.26 : 0.34) * viewportHeight, small ? 240 : 330));
+      var maxBaseWidth = small ? viewportWidth * 0.4 : Math.min(viewportWidth * 0.32, 420);
+      var baseWidth = Math.max(1, Math.min(overlay.width * baseHeight / overlay.height, maxBaseWidth));
+      var maxScale = Math.min(MAX_OVERLAY_SCALE, viewportWidth / baseWidth, viewportHeight / baseHeight);
+      var minScale = Math.min(MIN_OVERLAY_SCALE, maxScale);
+      var scale = clampNumber(layout.scale, minScale, maxScale);
+      var width = Math.max(1, Math.round(baseWidth * scale));
+      var height = Math.max(1, Math.round(baseHeight * scale));
+      var maxLeft = Math.max(0, viewportWidth - width);
+      var maxTop = Math.max(0, viewportHeight - height);
+      return {
+        scale: scale,
+        minScale: minScale,
+        maxScale: maxScale,
+        baseWidth: baseWidth,
+        baseHeight: baseHeight,
+        width: width,
+        height: height,
+        maxLeft: maxLeft,
+        maxTop: maxTop,
+        left: Math.round(clampNumber(layout.x, 0, 1) * maxLeft),
+        top: Math.round(clampNumber(layout.y, 0, 1) * maxTop),
+      };
+    }
+
+    function readOverlayLayout() {
+      var raw = readStorage(OVERLAY_LAYOUT_STORAGE_KEY);
+      if (raw !== null) {
+        try {
+          var parsed = JSON.parse(raw);
+          if (parsed !== null && typeof parsed === 'object'
+            && typeof parsed.x === 'number' && isFinite(parsed.x)
+            && typeof parsed.y === 'number' && isFinite(parsed.y)
+            && typeof parsed.scale === 'number' && isFinite(parsed.scale)) {
+            return {
+              x: clampNumber(parsed.x, 0, 1),
+              y: clampNumber(parsed.y, 0, 1),
+              scale: clampNumber(parsed.scale, MIN_OVERLAY_SCALE, MAX_OVERLAY_SCALE),
+            };
+          }
+        } catch (error) {
+          // Ignore malformed stored layout and use the default position.
+        }
+      }
+      return {
+        x: DEFAULT_OVERLAY_LAYOUT.x,
+        y: DEFAULT_OVERLAY_LAYOUT.y,
+        scale: DEFAULT_OVERLAY_LAYOUT.scale,
+      };
+    }
+
+    function writeOverlayLayout(layout) {
+      writeStorage(OVERLAY_LAYOUT_STORAGE_KEY, JSON.stringify({
+        x: round4(layout.x),
+        y: round4(layout.y),
+        scale: round4(layout.scale),
+      }));
+    }
+
     // ---------------------------------------------------------------------
     // Locale dictionaries (baseline en + zh; other locales fall back).
     // ---------------------------------------------------------------------
@@ -1789,9 +1867,10 @@ window.__ModuleLoader__.load({
         'scheme.light': 'Light',
         'badge.featured': 'Featured',
         'overlay.group.label': 'Fish overlay',
-        'overlay.description': 'Pick a transparent Big Fat Fish PNG to float over the interface. It never blocks clicks.',
+        'overlay.description': 'Pick a transparent Big Fat Fish PNG to float over the interface. Drag it anywhere, scroll or drag the corner handle to zoom; the layout is remembered.',
         'overlay.aria': 'Big Fat Fish overlays',
-        'overlay.hint': 'Artwork: 蓝色大肥鱼.com · CC0 · @MX1951. The choice is stored in this browser.',
+        'overlay.hint': 'Artwork: 蓝色大肥鱼.com · CC0 · @MX1951. Choice and layout are stored in this browser; arrow keys move, +/− zoom when focused.',
+        'overlay.dragLabel': 'Big Fat Fish overlay. Drag to move; scroll, use +/−, or drag the corner handle to zoom.',
         'overlay.none': 'None',
         'overlay.pajama': 'Deepsleep',
         'overlay.plaid': 'Waving',
@@ -1808,9 +1887,10 @@ window.__ModuleLoader__.load({
         'scheme.light': '浅色',
         'badge.featured': '推荐',
         'overlay.group.label': '大肥鱼叠加层',
-        'overlay.description': '选择一张透明底大肥鱼 PNG 叠加在界面上，不拦截鼠标点击。',
+        'overlay.description': '选择一张透明底大肥鱼 PNG 叠加在界面上，可任意拖动，滚轮或拖拽右下角手柄可放大缩小，位置和大小会保存。',
         'overlay.aria': '大肥鱼叠加层',
-        'overlay.hint': '图片来自 蓝色大肥鱼.com · CC0 公共领域 · 作者 @MX1951；选择保存在此浏览器。',
+        'overlay.hint': '图片来自 蓝色大肥鱼.com · CC0 公共领域 · 作者 @MX1951；选择与位置大小保存在此浏览器，聚焦后可用方向键移动、+/- 缩放。',
+        'overlay.dragLabel': '大肥鱼叠加层，拖动可移动；滚轮、+/- 或右下角手柄可缩放。',
         'overlay.none': '不叠加',
         'overlay.pajama': '睡衣鲸鲸',
         'overlay.plaid': '挥手鲸鲸',
@@ -1861,8 +1941,13 @@ window.__ModuleLoader__.load({
       '.dsh-fish-preview { position: relative; display: flex; align-items: flex-end; justify-content: center; width: 100%; aspect-ratio: 4 / 3; border-radius: var(--dsw-radius-md); corner-shape: round; overflow: hidden; background: linear-gradient(180deg, var(--dsw-alias-bg-layer-1), var(--dsw-alias-bg-module-platform)); border: 0.5px solid var(--dsw-alias-border-l2); }',
       '.dsh-fish-preview img { display: block; width: auto; height: 94%; max-width: 92%; object-fit: contain; object-position: center bottom; pointer-events: none; user-select: none; -webkit-user-drag: none; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .18)); }',
       '.dsh-fish-preview-empty::after { content: ""; position: absolute; inset: 0; margin: auto; width: 22px; height: 2px; border-radius: 99px; corner-shape: round; background: var(--dsw-alias-label-tertiary); transform: rotate(-45deg); }',
-      'img.dsh-fish-overlay { position: fixed; right: max(10px, env(safe-area-inset-right)); bottom: env(safe-area-inset-bottom, 0px); height: min(34vh, 330px); width: auto; max-width: min(32vw, 420px); object-fit: contain; object-position: right bottom; pointer-events: none !important; user-select: none; -webkit-user-drag: none; z-index: -1; filter: drop-shadow(0 10px 24px rgba(0, 0, 0, .24)); }',
-      '@media (max-width: 900px) { img.dsh-fish-overlay { height: min(26vh, 240px); max-width: 40vw; } }',
+      '.dsh-fish-overlay-root { position: fixed; left: 0; top: 0; pointer-events: none; z-index: -1; }',
+      'img.dsh-fish-overlay { display: block; width: 100%; height: 100%; object-fit: contain; object-position: center; pointer-events: auto; cursor: grab; touch-action: none; user-select: none; -webkit-user-drag: none; filter: drop-shadow(0 10px 24px rgba(0, 0, 0, .24)); }',
+      'img.dsh-fish-overlay:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 4px; }',
+      '.dsh-fish-resize { position: absolute; right: 4px; bottom: 4px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; border: 0.5px solid var(--dsw-alias-border-l4); border-radius: 50%; corner-shape: round; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); box-shadow: 0 2px 6px rgba(0, 0, 0, .18); opacity: .55; pointer-events: auto; cursor: nwse-resize; touch-action: none; transition: opacity .15s ease; }',
+      '.dsh-fish-resize svg { display: block; width: 10px; height: 10px; }',
+      '.dsh-fish-overlay-root:hover .dsh-fish-resize, .dsh-fish-overlay-root:focus-within .dsh-fish-resize { opacity: 1; }',
+      '@media (prefers-reduced-motion: reduce) { .dsh-fish-resize { transition: none; } }',
     ].join('\n');
 
     // ---------------------------------------------------------------------
@@ -1952,19 +2037,238 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function ResizeIcon() {
+      return h('svg', {
+        viewBox: '0 0 12 12',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.4,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': 'true',
+        focusable: 'false',
+      },
+        h('path', { d: 'M2.5 9.5 9.5 2.5' }),
+        h('path', { d: 'M9.5 6V2.5H6' }),
+        h('path', { d: 'M2.5 6v3.5H6' })
+      );
+    }
+
     function FishOverlay(props) {
       var activeId = React.useSyncExternalStore(props.subscribe, props.getOverlay);
+      var [layout, setLayout] = React.useState(function () { return readOverlayLayout(); });
+      var layoutRef = React.useRef(layout);
+      layoutRef.current = layout;
+      var dragRef = React.useRef(null);
+      var resizeRef = React.useRef(null);
+      var rootRef = React.useRef(null);
+      var [dragging, setDragging] = React.useState(false);
+      var [, setViewportTick] = React.useState(0);
+
+      // Re-render on viewport changes so the normalized layout stays on screen.
+      React.useEffect(function () {
+        function onResize() {
+          setViewportTick(function (value) { return value + 1; });
+        }
+        window.addEventListener('resize', onResize);
+        return function () { window.removeEventListener('resize', onResize); };
+      }, []);
+
+      // Native non-passive wheel listener so zooming the overlay does not scroll the page.
+      React.useEffect(function () {
+        var root = rootRef.current;
+        if (activeId === null || root === null) return undefined;
+        var overlay = OVERLAY_BY_ID[activeId];
+        if (overlay === undefined) return undefined;
+        function onWheel(event) {
+          if (event.deltaY === 0) return;
+          event.preventDefault();
+          var current = layoutRef.current;
+          var metrics = overlayMetrics(overlay, current, window.innerWidth, window.innerHeight);
+          var factor = Math.exp(-event.deltaY * (event.ctrlKey ? 0.01 : 0.0015));
+          var nextScale = clampNumber(metrics.scale * factor, metrics.minScale, metrics.maxScale);
+          if (Math.abs(nextScale - metrics.scale) < 0.0001) return;
+          var next = { x: current.x, y: current.y, scale: nextScale };
+          layoutRef.current = next;
+          setLayout(next);
+          writeOverlayLayout(next);
+        }
+        root.addEventListener('wheel', onWheel, { passive: false });
+        return function () { root.removeEventListener('wheel', onWheel); };
+      }, [activeId]);
+
       if (activeId === null) return null;
       var overlay = OVERLAY_BY_ID[activeId];
       if (overlay === undefined) return null;
-      return h('img', {
-        className: 'dsh-fish-overlay',
-        src: overlay.src,
-        alt: '',
-        'aria-hidden': 'true',
-        draggable: false,
-        style: { pointerEvents: 'none' },
-      });
+      var metrics = overlayMetrics(overlay, layout, window.innerWidth, window.innerHeight);
+
+      function capturePointer(event) {
+        var target = event.currentTarget;
+        if (target && typeof target.setPointerCapture === 'function') {
+          try { target.setPointerCapture(event.pointerId); } catch (error) { /* ignore */ }
+        }
+      }
+
+      function releasePointer(event) {
+        var target = event && event.currentTarget;
+        if (target && typeof target.releasePointerCapture === 'function' && event.pointerId !== undefined) {
+          try { target.releasePointerCapture(event.pointerId); } catch (error) { /* ignore */ }
+        }
+      }
+
+      function onPointerDown(event) {
+        if (dragRef.current !== null) return;
+        if (typeof event.button === 'number' && event.button !== 0) return;
+        var current = layoutRef.current;
+        var m = overlayMetrics(overlay, current, window.innerWidth, window.innerHeight);
+        dragRef.current = {
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startY: event.clientY,
+          originLeft: m.left,
+          originTop: m.top,
+          maxLeft: m.maxLeft,
+          maxTop: m.maxTop,
+        };
+        if (event.preventDefault) event.preventDefault();
+        if (event.stopPropagation) event.stopPropagation();
+        capturePointer(event);
+        setDragging(true);
+      }
+
+      function onPointerMove(event) {
+        var drag = dragRef.current;
+        if (drag === null || drag.pointerId !== event.pointerId) return;
+        var left = clampNumber(drag.originLeft + (event.clientX - drag.startX), 0, drag.maxLeft);
+        var top = clampNumber(drag.originTop + (event.clientY - drag.startY), 0, drag.maxTop);
+        var next = {
+          x: drag.maxLeft > 0 ? left / drag.maxLeft : 0,
+          y: drag.maxTop > 0 ? top / drag.maxTop : 0,
+          scale: layoutRef.current.scale,
+        };
+        layoutRef.current = next;
+        setLayout(next);
+      }
+
+      function endDrag(event) {
+        var drag = dragRef.current;
+        if (drag === null) return;
+        if (event && event.pointerId !== undefined && drag.pointerId !== event.pointerId) return;
+        dragRef.current = null;
+        setDragging(false);
+        releasePointer(event);
+        writeOverlayLayout(layoutRef.current);
+      }
+
+      function onResizeDown(event) {
+        if (resizeRef.current !== null) return;
+        if (typeof event.button === 'number' && event.button !== 0) return;
+        var current = layoutRef.current;
+        var m = overlayMetrics(overlay, current, window.innerWidth, window.innerHeight);
+        resizeRef.current = {
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startY: event.clientY,
+          startScale: m.scale,
+          minScale: m.minScale,
+          maxScale: m.maxScale,
+          baseWidth: Math.max(1, m.baseWidth),
+          baseHeight: Math.max(1, m.baseHeight),
+        };
+        if (event.preventDefault) event.preventDefault();
+        if (event.stopPropagation) event.stopPropagation();
+        capturePointer(event);
+      }
+
+      function onResizeMove(event) {
+        var drag = resizeRef.current;
+        if (drag === null || drag.pointerId !== event.pointerId) return;
+        var delta = ((event.clientX - drag.startX) / drag.baseWidth
+          + (event.clientY - drag.startY) / drag.baseHeight) / 2;
+        var nextScale = clampNumber(drag.startScale + delta, drag.minScale, drag.maxScale);
+        var current = layoutRef.current;
+        var next = { x: current.x, y: current.y, scale: nextScale };
+        layoutRef.current = next;
+        setLayout(next);
+      }
+
+      function endResize(event) {
+        var drag = resizeRef.current;
+        if (drag === null) return;
+        if (event && event.pointerId !== undefined && drag.pointerId !== event.pointerId) return;
+        resizeRef.current = null;
+        releasePointer(event);
+        writeOverlayLayout(layoutRef.current);
+      }
+
+      function onKeyDown(event) {
+        var key = event.key;
+        var step = event.shiftKey ? 48 : 16;
+        var dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0;
+        var dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0;
+        var zoom = key === '+' || key === '=' ? 1 : key === '-' || key === '_' ? -1 : 0;
+        if (dx === 0 && dy === 0 && zoom === 0) return;
+        var current = layoutRef.current;
+        var m = overlayMetrics(overlay, current, window.innerWidth, window.innerHeight);
+        var next;
+        if (zoom !== 0) {
+          var nextScale = clampNumber(m.scale * (zoom > 0 ? 1.1 : 1 / 1.1), m.minScale, m.maxScale);
+          next = { x: current.x, y: current.y, scale: nextScale };
+        } else {
+          var left = clampNumber(m.left + dx, 0, m.maxLeft);
+          var top = clampNumber(m.top + dy, 0, m.maxTop);
+          next = {
+            x: m.maxLeft > 0 ? left / m.maxLeft : 0,
+            y: m.maxTop > 0 ? top / m.maxTop : 0,
+            scale: current.scale,
+          };
+        }
+        event.preventDefault();
+        layoutRef.current = next;
+        setLayout(next);
+        writeOverlayLayout(next);
+      }
+
+      function preventDefault(event) {
+        if (event && event.preventDefault) event.preventDefault();
+      }
+
+      return h('div', {
+        ref: rootRef,
+        className: 'dsh-fish-overlay-root',
+        style: {
+          width: metrics.width + 'px',
+          height: metrics.height + 'px',
+          transform: 'translate(' + metrics.left + 'px, ' + metrics.top + 'px)',
+          pointerEvents: 'none',
+        },
+      },
+        h('img', {
+          className: 'dsh-fish-overlay',
+          src: overlay.src,
+          alt: props.t('overlay.dragLabel'),
+          title: props.t('overlay.dragLabel'),
+          draggable: false,
+          tabIndex: 0,
+          onPointerDown: onPointerDown,
+          onPointerMove: onPointerMove,
+          onPointerUp: endDrag,
+          onPointerCancel: endDrag,
+          onLostPointerCapture: endDrag,
+          onDragStart: preventDefault,
+          onKeyDown: onKeyDown,
+          style: { pointerEvents: 'auto', cursor: dragging ? 'grabbing' : 'grab' },
+        }),
+        h('span', {
+          className: 'dsh-fish-resize',
+          'aria-hidden': 'true',
+          onPointerDown: onResizeDown,
+          onPointerMove: onResizeMove,
+          onPointerUp: endResize,
+          onPointerCancel: endResize,
+          onLostPointerCapture: endResize,
+        }, h(ResizeIcon))
+      );
     }
 
     function FishOverlayPicker(props) {
@@ -2252,6 +2556,7 @@ window.__ModuleLoader__.load({
           name: 'shell.overlay',
           id: 'codex-themes-fish-overlay',
           order: 30,
+          locale: NAMESPACE,
           inject: function () {
             return {
               subscribe: subscribeOverlay,

@@ -38,6 +38,13 @@ function createHarness({ storage = {}, hostStatus = 'ready', hostPreference = 's
     useSyncExternalStore(subscribe, getSnapshot) {
       return getSnapshot();
     },
+    useState(initial) {
+      return [typeof initial === 'function' ? initial() : initial, function () {}];
+    },
+    useRef(initial) {
+      return { current: initial };
+    },
+    useEffect() {},
   };
 
   const themeListeners = new Set();
@@ -218,6 +225,10 @@ function loadBundle(harness) {
     __ModuleLoader__: {
       load(registration) { registrations.push(registration); },
     },
+    innerWidth: 1200,
+    innerHeight: 900,
+    addEventListener() {},
+    removeEventListener() {},
   };
   const sandbox = {
     window,
@@ -375,13 +386,17 @@ ok(fishGroup.options.order === 16, 'fish overlay group follows the themes group'
 ok(fishGroup.options.label() === 'Fish overlay', 'fish overlay group label resolves from locale');
 const shellOverlay = harness.slotRegistrations.find(item => item.options.name === 'shell.overlay');
 ok(shellOverlay !== undefined && shellOverlay.options.id === 'codex-themes-fish-overlay', 'decorative overlay registers into shell.overlay');
+ok(shellOverlay.options.locale === 'codex-themes', 'overlay slot uses the plugin locale for its drag label');
 ok(harness.styles.length === 1, 'one style tag injected');
 ok(harness.styles[0].textContent.includes('.dsh-ct-card'), 'CSS contains gallery card rules');
 ok(harness.styles[0].textContent.includes('[aria-pressed="true"]'), 'CSS contains selected card rules');
 ok(harness.styles[0].textContent.includes('corner-shape: round'), 'CSS keeps pills/circles round under superellipse styling');
-ok(harness.styles[0].textContent.includes('img.dsh-fish-overlay'), 'CSS contains fish overlay layer rules');
-ok(harness.styles[0].textContent.includes('pointer-events: none !important'), 'fish overlay forces click-through against host overlay cascade');
-ok(harness.styles[0].textContent.includes('z-index: -1'), 'fish overlay stays beneath other overlay entries');
+ok(harness.styles[0].textContent.includes('.dsh-fish-overlay-root'), 'CSS contains fish overlay layer root rules');
+ok(harness.styles[0].textContent.includes('img.dsh-fish-overlay'), 'CSS contains fish overlay image rules');
+ok(harness.styles[0].textContent.includes('pointer-events: auto'), 'fish overlay image accepts pointer input for dragging');
+ok(harness.styles[0].textContent.includes('cursor: grab'), 'fish overlay image shows a drag cursor');
+ok(harness.styles[0].textContent.includes('.dsh-fish-resize'), 'CSS contains the corner zoom handle');
+ok(harness.styles[0].textContent.includes('z-index: -1'), 'fish overlay root stays beneath other overlay entries');
 ok(harness.styles[0].textContent.includes('.dsh-fish-check'), 'CSS contains fish picker selection badge');
 ok(harness.styles[0].textContent.includes('.dsh-fish-preview'), 'CSS contains fish picker preview rules');
 const localeDicts = harness.localeRegistrations.get('codex-themes');
@@ -391,6 +406,7 @@ ok(typeof localeDicts.zh['group.label'] === 'string' && localeDicts.zh['group.la
 ok(typeof localeDicts.en['gallery.reset'] === 'string' && typeof localeDicts.zh['gallery.reset'] === 'string', 'reset labels present');
 ok(typeof localeDicts.en['overlay.group.label'] === 'string' && typeof localeDicts.zh['overlay.group.label'] === 'string', 'overlay group labels present');
 ok(typeof localeDicts.en['overlay.pajama'] === 'string' && typeof localeDicts.zh['overlay.pajama'] === 'string', 'overlay option labels present');
+ok(localeDicts.en['overlay.dragLabel'] && localeDicts.zh['overlay.dragLabel'], 'overlay drag labels present');
 
 const registered = harness.theme.getTheme().themes;
 const presetIds = registered.map(theme => theme.id);
@@ -548,13 +564,26 @@ for (const button of fishOptions) {
 fishOptions[0].props.onClick();
 ok(harness.store.get('dsh.codex-themes.overlay') === 'pajama', 'choosing a fish overlay stores the choice in localStorage');
 ok(overlayInjected.getOverlay() === 'pajama', 'choosing a fish overlay updates the shared overlay state');
-const overlayNode = renderNode(harness.React.createElement(shellOverlay.component, { ...overlayInjectedShell, children: [] }));
-ok(overlayNode !== null && overlayNode.type === 'img', 'overlay component renders an image when a fish is active');
-ok(overlayNode.props.className === 'dsh-fish-overlay', 'overlay image carries the fixed overlay class');
-ok(overlayNode.props.src.startsWith('data:image/png;base64,'), 'overlay image uses the embedded PNG data URI');
-ok(overlayNode.props['aria-hidden'] === 'true' && overlayNode.props.alt === '', 'overlay image is decorative for assistive tech');
-ok(overlayNode.props.draggable === false, 'overlay image is not draggable');
-ok(overlayNode.props.style.pointerEvents === 'none', 'overlay image sets inline click-through style');
+const overlayNode = renderNode(harness.React.createElement(shellOverlay.component, { ...overlayInjectedShell, t, children: [] }));
+ok(overlayNode !== null && overlayNode.type === 'div' && overlayNode.props.className === 'dsh-fish-overlay-root', 'overlay component renders a positioned root when a fish is active');
+ok(overlayNode.props.style.pointerEvents === 'none', 'overlay root does not intercept clicks outside its children');
+ok(overlayNode.props.style.width === '144px' && overlayNode.props.style.height === '306px', 'default overlay size matches the responsive base box');
+ok(overlayNode.props.style.transform === 'translate(1056px, 594px)', 'default overlay position is the bottom-right corner');
+const overlayImg = flatten(overlayNode).find(node => node.type === 'img' && node.props.className === 'dsh-fish-overlay');
+ok(overlayImg !== undefined, 'overlay root contains the fish image');
+ok(overlayImg.props.src.startsWith('data:image/png;base64,'), 'overlay image uses the embedded PNG data URI');
+ok(typeof overlayImg.props.alt === 'string' && overlayImg.props.alt.length > 0 && overlayImg.props.title === overlayImg.props.alt, 'overlay image carries a localized drag label');
+ok(overlayImg.props.draggable === false, 'native image drag is disabled');
+ok(overlayImg.props.tabIndex === 0, 'overlay image is keyboard focusable');
+ok(overlayImg.props.style.pointerEvents === 'auto' && overlayImg.props.style.cursor === 'grab', 'overlay image is interactive with a grab cursor');
+for (const handler of ['onPointerDown', 'onPointerMove', 'onPointerUp', 'onPointerCancel', 'onLostPointerCapture', 'onKeyDown']) {
+  ok(typeof overlayImg.props[handler] === 'function', `overlay image has ${handler}`);
+}
+const resizeHandle = flatten(overlayNode).find(node => node.props && node.props.className === 'dsh-fish-resize');
+ok(resizeHandle !== undefined && resizeHandle.type === 'span', 'overlay includes a corner resize handle');
+for (const handler of ['onPointerDown', 'onPointerMove', 'onPointerUp', 'onPointerCancel', 'onLostPointerCapture']) {
+  ok(typeof resizeHandle.props[handler] === 'function', `resize handle has ${handler}`);
+}
 pickerTree = renderNode(harness.React.createElement(fishGroup.component, { ...overlayInjected, t, children: [] }));
 pickerButtons = flatten(pickerTree).filter(node => node.type === 'button');
 ok(pickerButtons[1].props['aria-pressed'] === true && pickerButtons[0].props['aria-pressed'] === false, 'selected fish card updates after choosing it');
@@ -565,7 +594,109 @@ ok(flatten(pickerButtons[1]).every(node => !node.props || node.props.className !
 pickerButtons[0].props.onClick();
 ok(harness.store.has('dsh.codex-themes.overlay') === false, 'choosing None clears the stored overlay');
 ok(overlayInjected.getOverlay() === null, 'choosing None clears the shared overlay state');
-ok(renderNode(harness.React.createElement(shellOverlay.component, { ...overlayInjectedShell, children: [] })) === null, 'overlay component removes the image when None is selected');
+ok(renderNode(harness.React.createElement(shellOverlay.component, { ...overlayInjectedShell, t, children: [] })) === null, 'overlay component removes the image when None is selected');
+
+// Drag, resize and keyboard move/zoom persist the overlay layout.
+const dragHarness = createHarness({
+  storage: { 'dsh.codex-themes.overlay': 'pajama' },
+  hostStatus: 'ready',
+  hostPreference: 'dark',
+});
+loadBundle(dragHarness).moduleExports.apply(dragHarness.ctx);
+const dragShellOverlay = dragHarness.slotRegistrations.find(item => item.options.name === 'shell.overlay');
+const dragT = dragHarness.locale.bind('codex-themes');
+const dragTree = renderNode(dragHarness.React.createElement(dragShellOverlay.component, {
+  ...dragShellOverlay.options.inject(),
+  t: dragT,
+  children: [],
+}));
+const dragImg = flatten(dragTree).find(node => node.type === 'img' && node.props.className === 'dsh-fish-overlay');
+const dragHandle = flatten(dragTree).find(node => node.props && node.props.className === 'dsh-fish-resize');
+const fakeCaptureTarget = {
+  captured: [],
+  setPointerCapture(id) { this.captured.push(['set', id]); },
+  releasePointerCapture(id) { this.captured.push(['release', id]); },
+};
+const dragDown = {
+  button: 0, pointerId: 7, clientX: 200, clientY: 200,
+  currentTarget: fakeCaptureTarget,
+  preventDefault() {}, stopPropagation() {},
+};
+dragImg.props.onPointerDown(dragDown);
+dragImg.props.onPointerMove({ pointerId: 7, clientX: 150, clientY: 150 });
+dragImg.props.onPointerUp({ pointerId: 7, currentTarget: fakeCaptureTarget });
+const draggedLayout = JSON.parse(dragHarness.store.get('dsh.codex-themes.overlay.layout'));
+ok(Math.abs(draggedLayout.x - 1006 / 1056) < 0.001, 'dragging updates and saves the normalized x position');
+ok(Math.abs(draggedLayout.y - 544 / 594) < 0.001, 'dragging updates and saves the normalized y position');
+ok(draggedLayout.scale === 1, 'dragging preserves the scale');
+ok(fakeCaptureTarget.captured.some(entry => entry[0] === 'set' && entry[1] === 7), 'drag captures the pointer');
+
+// Wheel zoom is attached through a native listener in useEffect; test the handle and keyboard paths directly.
+const resizeDown = {
+  button: 0, pointerId: 8, clientX: 300, clientY: 300,
+  currentTarget: fakeCaptureTarget,
+  preventDefault() {}, stopPropagation() {},
+};
+dragHandle.props.onPointerDown(resizeDown);
+dragHandle.props.onPointerMove({ pointerId: 8, clientX: 350, clientY: 350 });
+dragHandle.props.onPointerUp({ pointerId: 8, currentTarget: fakeCaptureTarget });
+const resizedLayout = JSON.parse(dragHarness.store.get('dsh.codex-themes.overlay.layout'));
+ok(resizedLayout.scale > 1.2 && resizedLayout.scale < 1.3, 'corner handle drag scales the overlay');
+ok(Math.abs(resizedLayout.x - draggedLayout.x) < 0.001 && Math.abs(resizedLayout.y - draggedLayout.y) < 0.001, 'resizing preserves the overlay anchor position');
+ok(typeof dragImg.props.onKeyDown === 'function', 'overlay image handles keyboard move/zoom');
+
+// Re-render from saved layout and exercise keyboard zoom and movement.
+const keyTree = renderNode(dragHarness.React.createElement(dragShellOverlay.component, {
+  ...dragShellOverlay.options.inject(),
+  t: dragT,
+  children: [],
+}));
+const keyImg = flatten(keyTree).find(node => node.type === 'img' && node.props.className === 'dsh-fish-overlay');
+keyImg.props.onKeyDown({ key: '+', shiftKey: false, preventDefault() {} });
+const zoomedLayout = JSON.parse(dragHarness.store.get('dsh.codex-themes.overlay.layout'));
+ok(zoomedLayout.scale > resizedLayout.scale + 0.05, 'plus key zooms the overlay in');
+keyImg.props.onKeyDown({ key: '-', shiftKey: false, preventDefault() {} });
+const unzoomedLayout = JSON.parse(dragHarness.store.get('dsh.codex-themes.overlay.layout'));
+ok(Math.abs(unzoomedLayout.scale - resizedLayout.scale) < 0.01, 'minus key zooms the overlay back out');
+keyImg.props.onKeyDown({ key: 'ArrowLeft', shiftKey: false, preventDefault() {} });
+const movedLayout = JSON.parse(dragHarness.store.get('dsh.codex-themes.overlay.layout'));
+ok(movedLayout.x < unzoomedLayout.x, 'arrow key moves the overlay');
+ok(dragHarness.store.has('dsh.codex-themes.overlay.layout'), 'keyboard changes persist the layout');
+
+// Saved layout is restored with the correct rendered geometry.
+const layoutHarness = createHarness({
+  storage: {
+    'dsh.codex-themes.overlay': 'pajama',
+    'dsh.codex-themes.overlay.layout': JSON.stringify({ x: 0.5, y: 0.25, scale: 1.5 }),
+  },
+  hostStatus: 'ready',
+  hostPreference: 'dark',
+});
+loadBundle(layoutHarness).moduleExports.apply(layoutHarness.ctx);
+const layoutShellOverlay = layoutHarness.slotRegistrations.find(item => item.options.name === 'shell.overlay');
+const layoutNode = renderNode(layoutHarness.React.createElement(layoutShellOverlay.component, {
+  ...layoutShellOverlay.options.inject(),
+  t: layoutHarness.locale.bind('codex-themes'),
+  children: [],
+}));
+ok(layoutNode.props.style.width === '216px' && layoutNode.props.style.height === '459px', 'saved scale controls the overlay size');
+ok(layoutNode.props.style.transform === 'translate(492px, 110px)', 'saved position and scale place the overlay correctly');
+const staleLayoutHarness = createHarness({
+  storage: {
+    'dsh.codex-themes.overlay': 'pajama',
+    'dsh.codex-themes.overlay.layout': '{bad json',
+  },
+  hostStatus: 'ready',
+  hostPreference: 'dark',
+});
+loadBundle(staleLayoutHarness).moduleExports.apply(staleLayoutHarness.ctx);
+const staleLayoutShell = staleLayoutHarness.slotRegistrations.find(item => item.options.name === 'shell.overlay');
+const staleLayoutNode = renderNode(staleLayoutHarness.React.createElement(staleLayoutShell.component, {
+  ...staleLayoutShell.options.inject(),
+  t: staleLayoutHarness.locale.bind('codex-themes'),
+  children: [],
+}));
+ok(staleLayoutNode.props.style.transform === 'translate(1056px, 594px)', 'malformed stored layout falls back to bottom-right');
 
 // Restore a saved overlay on startup and discard a stale id.
 const overlayRestoreHarness = createHarness({
@@ -578,10 +709,11 @@ const restoredFishGroup = overlayRestoreHarness.slotRegistrations.find(item => i
 const restoredShellOverlay = overlayRestoreHarness.slotRegistrations.find(item => item.options.name === 'shell.overlay');
 const restoredOverlayNode = renderNode(overlayRestoreHarness.React.createElement(restoredShellOverlay.component, {
   ...restoredShellOverlay.options.inject(),
+  t: overlayRestoreHarness.locale.bind('codex-themes'),
   children: [],
 }));
 ok(restoredFishGroup.options.inject().getOverlay() === 'maid', 'saved fish overlay is restored on startup');
-ok(restoredOverlayNode !== null && restoredOverlayNode.type === 'img', 'restored overlay renders its image');
+ok(restoredOverlayNode !== null && flatten(restoredOverlayNode).some(node => node.type === 'img' && node.props.className === 'dsh-fish-overlay'), 'restored overlay renders its image');
 
 const staleOverlayHarness = createHarness({
   storage: { 'dsh.codex-themes.overlay': 'not-a-fish' },
