@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Codex themes",
-    "description": "Adds a Themes group under Settings → General with instant Codex-inspired color presets: Matrix, Codex, One Dark, Catppuccin Mocha, Tokyo Night, Nord, Dracula, Gruvbox, and Monokai. Choosing a preset applies it immediately and is remembered in this browser; use Reset or Appearance's Light/System entries to return to the built-in palette. Also adds a Fish overlay group with four transparent Big Fat Fish PNGs (CC0 artwork by @MX1951 via 蓝色大肥鱼.com) that can be dragged anywhere and zoomed with the wheel, corner handle, or keyboard; its position and size are remembered in this browser."
+    "description": "Adds a Themes group under Settings → General with instant Codex-inspired color presets: Matrix, Codex, One Dark, Catppuccin Mocha, Tokyo Night, Nord, Dracula, Gruvbox, and Monokai. Choosing a preset applies it immediately and is remembered in this browser; use Reset or Appearance's Light/System entries to return to the built-in palette. Also adds a Fish overlay group with four transparent Big Fat Fish PNGs (CC0 artwork by @MX1951 via 蓝色大肥鱼.com) that sit behind the conversation text; drag the move handle to reposition and use the corner handle or +/− to zoom, with the layout remembered in this browser."
   }
 }
